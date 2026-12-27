@@ -1,3 +1,4 @@
+import { atmosphere } from "./atmosphere.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 export const scene = new T.Scene(),
@@ -40,10 +41,15 @@ void main(){
 vec3 d=normalize(w-cameraPosition);
 vec2 p=d.xz/(.18+abs(d.y)) * 2.;
 float cloud=fb(p+fb(p*2.+t*.008)+t*.006);
-float l=.73-1.48*abs(d.y)+.65*(cloud-.5);
+float l=.745-1.55*abs(d.y)+.73*(cloud-.5);
+l+=.075*(n(p*21.+t*.04)-.5)+.019*(hash(gl_FragCoord.xy)-.5);
+l=mix(l,.69+.08*cloud,1.-smoothstep(.0,.145,abs(d.y)));
 l+=.18*(fb(p*4.)-.5);
-gl_FragColor=vec4(day*vec3(.95,.965,.95)*max(.065,l),1.);}`),
+gl_FragColor=vec4(day*vec3(.945,.966,1.)*max(.065,l),1.);}`),
 );
+// Shade clouds only where opaque geometry hasn't already filled the depth buffer.
+sky.renderOrder = 50;
+sky.material.side = T.BackSide;
 export const mirror = new T.WebGLRenderTarget(800, 500);
 const hits = Array.from({ length: 6 }, () => new V(0, -100, 0));
 let hit = 0;
@@ -63,20 +69,31 @@ uniform vec2 resolution;
 void main(){
 vec2 p=w.xz;float dist=length(p-cameraPosition.xz);
 vec2 q=p*vec2(2.,13.);
-float r=fb(q+vec2(t*.32,t*.92)+fb(q*.27-t*.24)*3.)-.5;
+float chop=fb(q*.27-t*.24);
+float r=fb(q+vec2(t*.32,t*.92)+chop*3.)-.5;
+r+=.082*sin(q.y*1.5+t*2.+chop*17.)*(1.-smoothstep(5.,24.,dist));
 float k=exp(-abs(length(p-impulse.xz)-impulse.y)*3.);
 float wave=0.;
 for(int i=0;i<6;i++){
  float age=t-hits[i].y;
+ if(age>5.)continue;
  float radius=length(p-hits[i].xz);
  float delta=radius-4.2*age;
  wave+=cos(14.*delta)*exp(-1.5*abs(delta)-.67*age);
+}
+// The storm is visible in individual rain impacts even under the torch.
+float wet=smoothstep(18.,42.,t)*(1.-smoothstep(6.,21.,dist));
+if(wet>0.){
+ vec2 cell=p*1.8;
+ float age=fract(t*1.78+hash(floor(cell)));
+ float ring=length(fract(cell)-.5)-age*.46;
+ r+=wet*(1.-age)*.36*cos(ring*60.)*exp(-abs(ring)*15.);
 }
 r+=wave*.63;
 vec2 uv=gl_FragCoord.xy/resolution;
 uv.y=1.-uv.y;
 vec3 c=texture2D(reflection,uv+vec2(r*.026,r*.16+k*.012)*min(1.,14./dist)).rgb;
-float f=smoothstep(2.,32.,dist);
+float f=smoothstep(2.,29.,dist);
 c*=.22+.7*f+r*.46;
 c+=day*pow(max(0.,r+.44),6.)*.65;
 c+=day*vec3(.72,.84,.94)*abs(wave);
@@ -224,7 +241,10 @@ export async function loadFace() {
       diffuseColor.rgb*=.15+.67*mineral+.44*grain+.28*pits;
       float cut=abs(localP.y-1.565+.014*sin(localP.x*6.)+.024*(grain-.5));
       float mask=smoothstep(.75,1.22,localP.z);
-      float width=.025+.009*sin(t*1.7)+.007*grain;
+      float width=.023+.009*sin(t*1.7)+.007*grain;
+      float chips=smoothstep(.56,.86,n(stoneUV*86.+mineral*4.));
+      float fragments=chips*(1.-smoothstep(.02,.16,cut))*mask;
+      diffuseColor.rgb*=1.-.81*fragments;
       float seam=mask*(1.-smoothstep(width,width+.009,cut));
       vec2 q=localP.xy+(.034*grain+.023*mineral);
       float vein=abs(q.x-1.09-.27*(q.y-1.56)+.04*sin(12.*q.y)+.035*sin(25.*q.y));
@@ -239,7 +259,7 @@ export async function loadFace() {
           `
       #include <normal_fragment_maps>
       vec3 dx=dFdx(vViewPosition),dy=dFdy(vViewPosition);
-      float height=.005*grain+.0014*pits-.006*fault;
+      float height=.005*grain+.0014*pits-.006*fault-.009*fragments;
       vec3 a=cross(dy,normal), b=cross(normal,dx);
       float det=dot(dx,a);
       normal=normalize(max(abs(det),1e-10)*normal+sign(det)*(dFdx(height)*a+dFdy(height)*b));
@@ -248,16 +268,19 @@ export async function loadFace() {
         .replace(
           "#include <opaque_fragment>",
           `
-      float rim=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
-      outgoingLight+=day*vec3(.17,.009,.003)*rim;
+      float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+      // Small facets along the fault catch a passing torch even in total darkness.
+      float grazing = smoothstep(.005,.19,length(outgoingLight));
+      outgoingLight+=grazing*(1.-day)*vec3(.55,.032,.008)*(seam*.55+fault+.5*fragments);
+      outgoingLight+=day*vec3(.25,.016,.003)*rim;
       outgoingLight+=day*vec3(1.,.008,.002)*(seam*1.8+mask*.39*exp(-cut*16.)+fault*.85*exp(-cut*3.));
       #include <opaque_fragment>`,
         );
   };
   mesh(face, g, rock);
 }
-mesh(origin, new T.RingGeometry(3.96, 4.24, 192), red, 0, 5.1, -4);
-mesh(origin, new T.CircleGeometry(3.96, 192), black, 0, 5.1, -4.02);
+const focus = { value: -100 };
+atmosphere(scene, origin, time, day, noise, focus);
 const shards = new T.Group();
 origin.add(shards);
 shards.position.set(0, 5.1, -3.8);
@@ -310,7 +333,7 @@ for (let i = 0; i < 90; i++) {
 }
 const dummy = new T.Object3D();
 function rocks(parent, count, place) {
-  const o = new T.InstancedMesh(new T.DodecahedronGeometry(1), stone, count);
+  const o = new T.InstancedMesh(new T.IcosahedronGeometry(1), stone, count);
   parent.add(o);
   for (let i = 0; i < count; i++) {
     dummy.rotation.set(range(6), range(6), range(6));
@@ -348,30 +371,63 @@ export function ground(x, z) {
     (relief - 0.09) * 0.93 * T.MathUtils.smoothstep(r, 14, 26) - 0.22,
   );
 }
-const land = new T.PlaneGeometry(112, 112, 220, 220);
-land.rotateX(-Math.PI / 2);
-const grid = land.attributes.position;
-for (let i = 0; i < grid.count; i++) {
-  const y = ground(grid.getX(i), grid.getZ(i));
-  grid.setY(i, y > 0 ? y : -0.25);
+function islands() {
+  const land = new T.PlaneGeometry(112, 112, 220, 220);
+  land.rotateX(-Math.PI / 2);
+  const grid = land.attributes.position;
+  for (let i = 0; i < grid.count; i++) {
+    const y = ground(grid.getX(i), grid.getZ(i));
+    grid.setY(i, y > 0 ? y : -0.25);
+  }
+  // Compact the shoreline once. Fully submerged triangles cannot contribute to either pass.
+  const remap = new Int32Array(grid.count).fill(-1);
+  const heights = [],
+    triangles = [];
+  const oldIndex = land.index.array;
+  for (let i = 0; i < oldIndex.length; i += 3) {
+    if (
+      grid.getY(oldIndex[i]) < 0 &&
+      grid.getY(oldIndex[i + 1]) < 0 &&
+      grid.getY(oldIndex[i + 2]) < 0
+    )
+      continue;
+    for (let j = i; j < i + 3; j++) {
+      const vertex = oldIndex[j];
+      if (remap[vertex] === -1) {
+        remap[vertex] = heights.length / 3;
+        heights.push(grid.getX(vertex), grid.getY(vertex), grid.getZ(vertex));
+      }
+      triangles.push(remap[vertex]);
+    }
+  }
+  land.deleteAttribute("uv");
+  land.deleteAttribute("normal");
+  land.setIndex(triangles);
+  land.setAttribute("position", new T.Float32BufferAttribute(heights, 3));
+  land.computeVertexNormals();
+  return land;
 }
-land.computeVertexNormals();
 const terrain = stone.clone();
 terrain.onBeforeCompile = (s) => {
   s.vertexShader =
-    "varying float heightY;\n" +
+    "varying vec3 landP;\n" +
     s.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nheightY=position.y;",
+      "#include <begin_vertex>\nlandP=position;",
     );
   s.fragmentShader =
-    "varying float heightY;\n" +
+    noise +
+    "varying vec3 landP;\n" +
     s.fragmentShader.replace(
       "#include <color_fragment>",
-      "if(heightY<0.)discard;",
+      `if(landP.y<0.)discard;
+      float sand=fb(landP.xz*12.);
+      float ridge=n(landP.xz*vec2(10.,55.)+sand*3.);
+      diffuseColor.rgb*=.48+.87*ridge+.82*sand;
+      diffuseColor.rgb+=vec3(.085)*exp(-25.*landP.y)*sand;`,
     );
 };
-mesh(scene, land, terrain);
+mesh(scene, islands(), terrain);
 // Impulse: a branching synapse suspended between two banks of exposed nerves.
 const nerve = stone.clone(),
   fired = { value: 0 };
@@ -387,13 +443,17 @@ nerve.onBeforeCompile = (s) => {
       "#include <begin_vertex>\nnerveP=position;",
     );
   s.fragmentShader =
+    noise +
     "varying vec3 nerveP;uniform float day,t,fired;\n" +
     s.fragmentShader.replace(
       "#include <opaque_fragment>",
       `
+ vec2 tissue=nerveP.xy+nerveP.z*.6;
+ float sinew=abs(sin(tissue.x*11.+fb(tissue*6.)*13.));
+ outgoingLight*=.45+.58*sinew;
  float dt=mod(t-fired,2.8)-.12*(nerveP.x+9.);
  float charge=exp(-abs(dt)*8.)+.52*exp(-abs(dt-.33)*12.);
- outgoingLight+=day*vec3(1.,.016,.006)*(.054+charge*3.);
+ outgoingLight+=day*vec3(1.,.016,.006)*(.009+charge*(.38+2.45*pow(sinew,8.)));
  #include <opaque_fragment>`,
     );
 };
@@ -403,7 +463,7 @@ function axon(start, dir, depth, radius) {
     .clone()
     .lerp(end, 0.52)
     .add(new V(range(0.63), range(0.68), range(0.8)));
-  const branch = tube(speed, [start, mid, end], radius, nerve, 9);
+  const branch = tube(speed, [start, mid, end], radius, nerve, 3 + depth);
   const p = branch.geometry.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const f = branch.geometry.attributes.uv.getX(i);
@@ -487,7 +547,7 @@ const stepGeo = new T.BoxGeometry(1.95, 0.145, 0.64);
 const steps = new T.InstancedMesh(stepGeo, stone, 152);
 stairs.add(steps);
 for (let i = 0; i < 152; i++) {
-  const a = i * 0.145 + (i >= 76 ? Math.PI : 0),
+  const a = (i % 76) * 0.145 + (i >= 76 ? Math.PI : 0),
     h = (i % 76) * 0.132 - 0.62;
   dummy.position.set(Math.sin(a) * 3.12, h, Math.cos(a) * 3.12);
   dummy.rotation.set(0, a, 0);
@@ -495,13 +555,70 @@ for (let i = 0; i < 152; i++) {
   dummy.updateMatrix();
   steps.setMatrixAt(i, dummy.matrix);
 }
+// Match every baluster to a tread, with two continuously winding handrails.
+const bars = new T.InstancedMesh(
+  new T.CylinderGeometry(0.012, 0.019, 0.81, 5),
+  stone,
+  152,
+);
+stairs.add(bars);
+const rails = [];
+for (let flight = 0; flight < 2; flight++) {
+  const path = [];
+  for (let i = 0; i < 76; i++) {
+    const a = i * 0.145 + flight * Math.PI,
+      h = i * 0.132 - 0.62;
+    const x = Math.sin(a) * 4,
+      z = Math.cos(a) * 4;
+    dummy.position.set(x, h + 0.43, z);
+    dummy.rotation.set(0, a, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    bars.setMatrixAt(i + flight * 76, dummy.matrix);
+    path.push(new V(x, h + 0.83, z));
+  }
+  rails.push(new T.TubeGeometry(new T.CatmullRomCurve3(path), 120, 0.036, 5));
+}
+mesh(stairs, mergeGeometries(rails), stone);
+rails.forEach((g) => g.dispose());
+
+// Parallax shifts the vanishing point as the visitor passes the threshold.
+const portal = new T.ShaderMaterial({
+  uniforms: { day, t: time },
+  side: T.DoubleSide,
+  vertexShader: `varying vec2 coord; varying vec2 parallax;
+ void main(){
+ coord=uv-.5;
+ vec3 sight=mat3(viewMatrix*modelMatrix)[2];
+ parallax=sight.xy*.17;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`,
+  fragmentShader:
+    noise +
+    `
+ uniform float day,t;
+ varying vec2 coord,parallax;
+ void main(){
+ vec2 p=coord*2.;
+ vec2 end=parallax+vec2(.19,.04*sin(t*.71));
+ float r=max(abs(p.x-end.x),abs(p.y-end.y));
+ float depth=-log(max(.004,r))/.39+t*.55;
+ float gap=fract(depth);
+ float edge=exp(-gap*12.);
+ float dust=fb(p*24.+vec2(0.,t*.65));
+ float heat=(.38+.56*gap+edge)*smoothstep(.015,.42,r);
+ vec3 color=vec3(1.,.046,.009)*(heat+dust*.32)+vec3(1.,.45,.26)*edge;
+ gl_FragColor=vec4(day*color,1.);
+ }`,
+});
+
 const doorway = new T.Group();
 loop.add(doorway);
 doorway.position.y = 4.38;
 for (const side of [-1, 1])
   mesh(doorway, new T.BoxGeometry(0.21, 5.18, 0.48), stone, side * 1.26, 0);
 mesh(doorway, new T.BoxGeometry(2.73, 0.22, 0.48), stone, 0, 2.57);
-mesh(doorway, new T.BoxGeometry(2.42, 5, 0.08), red, 0, 0, -0.14);
+mesh(doorway, new T.PlaneGeometry(2.42, 5), portal, 0, 0, -0.14);
 const hinge = new T.Group();
 hinge.position.set(-1.16, 0, 0.08);
 doorway.add(hinge);
@@ -529,13 +646,15 @@ for (const y of [-1.15, 1.18]) {
 const fabric = stone.clone();
 fabric.color.set(0xaaa5a0);
 fabric.roughness = 0.91;
+fabric.alphaHash = true;
 fabric.onBeforeCompile = (s) => {
   s.uniforms.day = day;
+  s.uniforms.t = time;
   s.vertexShader =
-    "varying vec3 clothP;\n" +
+    "uniform float t; varying vec3 clothP;\n" +
     s.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nclothP=position;",
+      "#include <begin_vertex>\nclothP=position; float hem=1.-smoothstep(.0,4.95,position.y); transformed.x+=hem*(.38*sin(position.y*2.+t*1.5+instanceMatrix[3].x)+.08*sin(t*4.+position.z*5.)); transformed.z+=hem*.27*cos(t*1.7+position.x*4.);",
     );
   s.fragmentShader =
     noise +
@@ -548,7 +667,9 @@ fabric.onBeforeCompile = (s) => {
  float grain=fb(p*16.);
  float voidMask=(1.-smoothstep(.77,1.04,length((p-vec2(.02,5.16))*vec2(3.92,2.38))+.25*(grain-.5)))*step(.04,clothP.z);
  float thread=abs(p.x-.11-.062*sin(p.y*3.)-.043*grain);
- diffuseColor.rgb*=.28+.68*grain;
+ float weave=sin(p.x*370.)*sin(p.y*180.);
+ diffuseColor.rgb*=.23+.74*grain+.06*weave;
+ if(p.y<.36*grain+.06*n(p*73.))discard;
  diffuseColor.rgb*=mix(.24,1.,smoothstep(.1,3.,p.y));
  `,
       )
@@ -556,42 +677,57 @@ fabric.onBeforeCompile = (s) => {
         "#include <opaque_fragment>",
         `
  outgoingLight*=1.-voidMask;
+ float pin=length(vec2(abs(p.x-.02)-.093,p.y-5.2));
+ outgoingLight+=max(day,smoothstep(.01,.11,length(reflectedLight.directDiffuse)))*vec3(1.,.068,.018)*exp(-pin*53.)*voidMask;
  outgoingLight+=day*vec3(.86,.012,.004)*(1.-smoothstep(.005,.026,thread))*step(0.,clothP.z)*smoothstep(.3,3.,p.y);
  #include <opaque_fragment>`,
       );
 };
-const shroud = new T.SphereGeometry(1, 56, 58);
-const cloth = shroud.attributes.position;
-for (let i = 0; i < cloth.count; i++) {
-  const u = shroud.attributes.uv.getX(i) * tau,
-    v = shroud.attributes.uv.getY(i);
-  const y = 5.7 * v,
-    skirt = (1 - v) ** 2;
-  const fold =
-    (Math.sin(11 * u + v * 5) + 0.43 * Math.cos(19 * u - v * 7)) *
-    (1 - 0.92 * T.MathUtils.smoothstep(v, 0.68, 0.95));
-  const width =
-    (0.36 +
-      0.37 * T.MathUtils.smoothstep(0.86 - v, 0, 0.12) +
-      skirt * 0.56 +
-      fold * (0.044 + skirt * 0.15)) *
-    Math.sqrt(Math.min(1, (1 - v) * 13));
-  cloth.setXYZ(
-    i,
-    Math.cos(u) * width + skirt * 0.78,
-    y + skirt * fold * 0.34,
-    Math.sin(u) * width * 0.76 + skirt * 1.62,
-  );
+function veilGeometry(columns, rows) {
+  const shroud = new T.SphereGeometry(1, columns, rows);
+  const cloth = shroud.attributes.position;
+  for (let i = 0; i < cloth.count; i++) {
+    const u = shroud.attributes.uv.getX(i) * tau,
+      v = shroud.attributes.uv.getY(i);
+    const y = 5.7 * v,
+      skirt = (1 - v) ** 2;
+    const fold =
+      (Math.sin(11 * u + v * 5) + 0.43 * Math.cos(19 * u - v * 7)) *
+      (1 - 0.92 * T.MathUtils.smoothstep(v, 0.68, 0.95));
+    const width =
+      (0.36 +
+        0.37 * T.MathUtils.smoothstep(0.86 - v, 0, 0.12) +
+        skirt * 0.56 +
+        fold * (0.044 + skirt * 0.15)) *
+      Math.sqrt(Math.min(1, (1 - v) * 13));
+    cloth.setXYZ(
+      i,
+      Math.cos(u) * width + skirt * 0.78,
+      y + skirt * fold * 0.34,
+      Math.sin(u) * width * 0.76 + skirt * 1.62,
+    );
+  }
+  shroud.computeVertexNormals();
+  return shroud;
 }
-shroud.computeVertexNormals();
-const procession = new T.InstancedMesh(shroud, fabric, 35);
+// Only the closest row needs the fine pleats.
+const procession = new T.InstancedMesh(veilGeometry(48, 36), fabric, 7);
+const distant = new T.InstancedMesh(veilGeometry(24, 16), fabric, 28);
+echo.add(distant);
+for (const batch of [procession, distant]) {
+  batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  batch.boundingSphere = new T.Sphere(new V(0, 4, -6), 30);
+}
 echo.add(procession);
 const trail = Array.from({ length: 35 }, () => new V());
 let wake = -10,
   haunt = -10,
   previousT = 0;
 export function interact(index, t, pos, dir) {
-  if (index === 0) spark(pos, dir, t);
+  if (index === 0) {
+    focus.value = t;
+    spark(pos, dir, t);
+  }
   if (index === 1) fired.value = t - 1.02;
   if (index === 2) wake = t;
   if (index === 3) haunt = t;
@@ -624,6 +760,7 @@ function updatePlaces(t, pos) {
   doorway.position.y = 4.36 + Math.sin(t * 0.9) * 0.18;
   const dt = Math.min(0.1, t - previousT);
   previousT = t;
+  if (!procession.visible) return;
   for (let i = 0; i < 35; i++) {
     const j = i % 7,
       k = Math.floor(i / 7);
@@ -651,12 +788,14 @@ function updatePlaces(t, pos) {
       0.7 + 0.21 * Math.cos(i * 7.3) + (i === 3 ? 0.42 : 0),
     );
     dummy.updateMatrix();
-    procession.setMatrixAt(i, dummy.matrix);
+    if (i < 7) procession.setMatrixAt(i, dummy.matrix);
+    else distant.setMatrixAt(i - 7, dummy.matrix);
   }
-  procession.instanceMatrix.needsUpdate = true;
+  procession.instanceMatrix.needsUpdate =
+    distant.instanceMatrix.needsUpdate = true;
 }
 // Bake static pieces sharing a material into one draw per group.
-for (const group of [skull, shards, speed, loop, echo]) {
+for (const group of [skull, shards, speed, doorway, hinge]) {
   for (const material of [stone, red, black, nerve]) {
     const parts = group.children.filter(
       (o) => o.material === material && !o.isInstancedMesh,
@@ -667,10 +806,52 @@ for (const group of [skull, shards, speed, loop, echo]) {
       group.remove(part);
       return part.geometry.applyMatrix4(part.matrix);
     });
-    mesh(group, mergeGeometries(geometries), material);
+    const merged = mergeGeometries(geometries);
+    merged.deleteAttribute("uv");
+    if (material === red || material === black)
+      merged.deleteAttribute("normal");
+    mesh(group, merged, material);
     geometries.forEach((g) => g.dispose());
   }
 }
+// Local triplanar-like grain on the basalt, roots and architecture. Instance
+// positions keep each rock's surface from repeating on the next one.
+stone.onBeforeCompile = (s) => {
+  s.vertexShader =
+    "varying vec3 st;\n" +
+    s.vertexShader.replace(
+      "#include <begin_vertex>",
+      `
+ #include <begin_vertex>
+ st=position;
+ #ifdef USE_INSTANCING
+ st=(instanceMatrix*vec4(position,1.)).xyz;
+ #endif
+ `,
+    );
+  s.fragmentShader =
+    noise +
+    "varying vec3 st;\n" +
+    s.fragmentShader
+      .replace(
+        "#include <color_fragment>",
+        `
+ vec2 q=st.xy+st.z*vec2(.31,.87);
+ float strata=n(q*vec2(7.,27.)+n(q*9.)*1.8);
+ float grit=n(q*111.);
+ float wet=1.-smoothstep(.13,.55,st.y+.15*strata);
+ diffuseColor.rgb*=.53+.63*strata+.42*grit;
+ `,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `
+ #include <roughnessmap_fragment>
+ roughnessFactor=clamp(.67-.46*wet+.2*(grit-.5),.17,.95);
+ `,
+      );
+};
+
 const dust = new T.BufferGeometry();
 dust.setAttribute(
   "position",
@@ -685,9 +866,19 @@ const ash = new T.Points(
 );
 scene.add(ash);
 export function animate(t, pos) {
+  // Hide the procession beyond the outer mist, before its bounding sphere can
+  // pull thousands of folds into the opposite side of the basin.
+  const distance = pos.distanceTo(echo.position);
+  procession.visible = distant.visible = distance < 37;
+  fabric.opacity = 1 - T.MathUtils.smoothstep(distance, 28, 37);
   updatePlaces(t, pos);
   shards.rotation.z = t * 0.034;
-  face.rotation.y = -0.62 + Math.sin(t * 0.26) * 0.045;
+  const pull =
+    Math.exp(-Math.abs(t - focus.value - 0.58) * 1.36) *
+    T.MathUtils.smoothstep(t - focus.value, 0, 0.58);
+  face.rotation.y = -0.62 + Math.sin(t * 0.26) * 0.045 + pull * 0.55;
+  face.rotation.z = -0.12 + pull * 0.12;
+  face.position.z = pull * 0.66;
 
   time.value = t;
   skull.position.y = 4.45 + 0.078 * Math.sin(t * 0.75);

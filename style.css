@@ -300,3 +300,6 @@ p {
     justify-content: center;
   }
 }
+body.ready {
+  background-image: none;
+}

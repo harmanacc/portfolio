@@ -1,3 +1,4 @@
+import { thunder, ambience } from "./sound.js";
 import * as T from "three";
 import { scene, V, water, daylight } from "./world.js";
 
@@ -85,35 +86,6 @@ function lightning(camera) {
   );
   flash.position.copy(bolt.position).setY(23);
 }
-// A delayed crack followed by diffuse, low-frequency rolls.
-function thunder(ctx) {
-  if (ctx?.state !== "running") return;
-  const buffer = ctx.createBuffer(1, ctx.sampleRate * 6, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  const start = ctx.currentTime + 0.55 + Math.random() * 0.65;
-  for (const [delay, cutoff, volume, duration] of [
-    [0, 1900, 0.36, 0.42],
-    [0.055, 240, 1.2, 3],
-    [0.44, 115, 1.8, 5],
-    [1.38, 85, 1.3, 4],
-  ]) {
-    const src = ctx.createBufferSource(),
-      filter = ctx.createBiquadFilter(),
-      gain = ctx.createGain(),
-      at = start + delay;
-    src.buffer = buffer;
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(cutoff, at);
-    filter.frequency.exponentialRampToValueAtTime(52, at + duration);
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(volume, at + 0.022 + delay * 0.25);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start(at);
-    src.stop(at + duration);
-  }
-}
 let next = 29,
   last = -100;
 const forward = new V();
@@ -200,11 +172,11 @@ function flashlight(camera, t, quiet, storm) {
   shaft.instanceMatrix.needsUpdate = true;
 }
 
-export function weather(camera, t, quiet, ctx) {
+export function weather(camera, t, quiet) {
   const storm = T.MathUtils.smoothstep(t, 18, 42);
   if (!quiet && t >= next) {
     lightning(camera);
-    thunder(ctx);
+    thunder();
     last = t;
     next = t + 8 + Math.random() * 10;
   }
@@ -217,7 +189,9 @@ export function weather(camera, t, quiet, ctx) {
   rain.material.uniforms.t.value = t;
   rain.material.uniforms.strength.value = storm;
   rain.material.uniforms.visibility.value = 1 - storm * (1 - glow);
+  ambience(t, storm);
   flashlight(camera, t, quiet, storm);
   daylight(1 - storm * (1 - glow));
   lamp.classList.toggle("needed", storm > 0.36 && !lit);
+  return storm === 1 && glow === 0 && !lit;
 }
