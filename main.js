@@ -1,3 +1,4 @@
+import { weather } from "./weather.js";
 import * as T from "three";
 import {
   scene,
@@ -10,6 +11,9 @@ import {
   pulse,
   spark,
   drawSpark,
+  splash,
+  interact,
+  ground,
 } from "./world.js";
 const $ = (s) => document.querySelector(s);
 const canvas = $("canvas"),
@@ -81,6 +85,7 @@ function impulse() {
 }
 onkeydown = (e) => {
   if (dialog.open || e.metaKey || e.ctrlKey) return;
+  if (e.code === "KeyF" && !e.repeat) $("#lamp").click();
   if (e.code === "ArrowRight") jump(current + 1);
   if (e.code === "ArrowLeft") jump(current - 1);
   if (/^Key[WASD]$/.test(e.code)) {
@@ -97,9 +102,7 @@ onblur = () => {
 canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId);
   travel = target = null;
-  pos.y = 2.2;
   drag = { x: e.clientX, y: e.clientY, yaw, pitch, at: performance.now() };
-  impulse();
 };
 canvas.onpointermove = (e) => {
   if (!drag) return;
@@ -120,9 +123,15 @@ canvas.onpointerup = (e) => {
       .unproject(camera)
       .sub(pos)
       .normalize();
-    target = pos
-      .clone()
-      .addScaledVector(dir, dir.y < -0.1 ? -pos.y / dir.y : 6);
+    if (!quiet && dir.y < -0.01)
+      splash(pos.clone().addScaledVector(dir, -pos.y / dir.y), clock);
+    if (!quiet && (dir.y >= -0.01 || current !== 0))
+      interact(current, clock, pos, dir);
+    if (dir.y >= -0.01) {
+      drag = null;
+      return;
+    }
+    target = pos.clone().addScaledVector(dir, -pos.y / dir.y);
     target.y = pos.y;
   }
   drag = null;
@@ -143,13 +152,18 @@ function move(now, dt) {
     const forward =
       keys.has("KeyW") || (drag && now - drag.at > 330 && !drag.moved);
     const v = target
-      ? target.clone().sub(pos)
+      ? target.clone().sub(pos).setY(0)
       : new V(
           +keys.has("KeyD") - keys.has("KeyA"),
           0,
           +keys.has("KeyS") - Number(!!forward),
         ).applyAxisAngle(new V(0, 1, 0), yaw);
-    if (target && v.length() < 0.15) target = null;
+    if (target && v.length() <= dt * (keys.has("ShiftLeft") ? 10 : 4)) {
+      pos.x = target.x;
+      pos.z = target.z;
+      target = null;
+      v.setScalar(0);
+    }
     if (v.lengthSq()) {
       pos.addScaledVector(v.normalize(), dt * (keys.has("ShiftLeft") ? 10 : 4));
       if (pos.length() > 56) {
@@ -158,7 +172,7 @@ function move(now, dt) {
       }
       if (pulse.value.y > 16) impulse();
     }
-    pos.y = 2.2;
+    pos.y = T.MathUtils.damp(pos.y, 2.2 + ground(pos.x, pos.z), 12, dt);
     let nearest = current,
       best = Infinity;
     places.forEach(([x, z], i) => {
@@ -198,11 +212,13 @@ async function start() {
   pos.set(0, 2.2, innerWidth < 650 ? 19 : 13);
   await loadFace();
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min(0.1, (now - previous) * 0.001);
+    const elapsed = previous ? (now - previous) * 0.001 : 0;
+    const dt = Math.min(0.1, elapsed);
     previous = now;
-    if (!quiet) clock += dt;
+    if (!quiet) clock += Math.min(1, elapsed);
     move(now, dt);
-    animate(clock);
+    weather(camera, clock, quiet, audio);
+    animate(clock, pos);
     drawSpark(quiet ? clock + 10 : clock);
     reflected.position.copy(pos);
     reflected.position.y *= -1;

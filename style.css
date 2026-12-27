@@ -259,3 +259,44 @@ p {
   display: inline;
   text-decoration: underline;
 }
+.tools,
+#lamp {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+#lamp {
+  font: 11px monospace;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  gap: 8px;
+  min-height: 44px;
+}
+#lamp.needed {
+  color: #ff5c46;
+}
+#lamp[aria-pressed="true"] svg {
+  fill: #fff4ca;
+  filter: drop-shadow(0 0 5px #ffe5a2);
+}
+@media (max-width: 850px) {
+  #lamp span {
+    display: none;
+  }
+  .tools {
+    gap: 10px;
+  }
+  #lamp {
+    width: 34px;
+    justify-content: center;
+  }
+}
+@media (max-width: 400px) {
+  #sound span {
+    display: none;
+  }
+  #sound {
+    width: 32px;
+    justify-content: center;
+  }
+}

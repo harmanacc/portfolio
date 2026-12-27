@@ -55,9 +55,28 @@
         </svg>
         Explore <span>W A S D</span>
       </button>
-      <button id="sound" aria-pressed="false">
-        <b></b><b></b><b></b><b></b><b></b><span>Sound off</span>
-      </button>
+      <div class="tools">
+        <button
+          id="lamp"
+          aria-pressed="false"
+          title="Flashlight (F)"
+          aria-label="Flashlight"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="19"
+            height="19"
+            stroke="currentColor"
+            stroke-width="1.6"
+            fill="none"
+          >
+            <path d="M5 3h14v5l-4 5v8H9v-8L5 8zM5 7h14M12 14v3" /></svg
+          ><span>Light off</span>
+        </button>
+        <button id="sound" aria-label="Sound" aria-pressed="false">
+          <b></b><b></b><b></b><b></b><b></b><span>Sound off</span>
+        </button>
+      </div>
     </footer>
     <dialog>
       <button id="close" aria-label="Close">×</button>
@@ -71,6 +90,13 @@
         landmarks.
       </p>
       <button id="motion">Motion on</button>
+      <p>
+        Press F or tap the flashlight when the storm closes in. Turn motion off
+        to pause the storm and disable lightning.
+      </p>
+      <p>
+        Tap to fire the synapse, open the door or call the procession closer.
+      </p>
       <p class="credits">
         Adapted from
         <a
