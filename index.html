@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arman Abdi — Inner World</title>
+    <meta
+      name="description"
+      content="Explore the inner world of Arman Abdi, software engineer. Résumé and contact."
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <canvas aria-label="Explore Arman's inner world" tabindex="0"></canvas>
+    <div class="shade"></div>
+    <header>
+      <button id="home" aria-label="Return to the origin">
+        <svg viewBox="0 0 48 48" width="40" fill="currentColor">
+          <path d="M1 41 22 6h8L10 41zm13 0L31 12l16 29H36L30 29l-7 12z" /></svg
+        >Arman Abdi
+      </button>
+      <a href="tel:+989214029535">+98 921 402 9535</a>
+      <a class="pdf" target="_blank" href="/arman-abdi-resume.pdf"
+        >Résumé <small>PDF</small
+        ><svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+        >
+          <path d="M3 13 13 3M3 3h10v10" /></svg
+      ></a>
+    </header>
+    <footer>
+      <nav>
+        <button id="prev" aria-label="Previous location">←</button
+        ><button id="next" aria-label="Next location">→</button>
+        <div aria-live="polite">
+          <small><i></i><span id="index">01</span> / 04</small>
+          <div id="name">The Origin</div>
+        </div>
+      </nav>
+      <button id="help">
+        <svg
+          width="15"
+          height="21"
+          viewBox="0 0 15 21"
+          fill="none"
+          stroke="currentColor"
+        >
+          <rect x="1" y="1" width="13" height="19" rx="6.5" />
+          <path d="M7.5 5v5" />
+        </svg>
+        Explore <span>W A S D</span>
+      </button>
+      <button id="sound" aria-pressed="false">
+        <b></b><b></b><b></b><b></b><b></b><span>Sound off</span>
+      </button>
+    </footer>
+    <dialog>
+      <button id="close" aria-label="Close">×</button>
+      <h2>Inner world</h2>
+      <p>
+        Drag to look around. Click or tap the water to move. Hold to keep
+        moving.
+      </p>
+      <p>
+        Use WASD to walk and Shift to sprint. Use the arrows to travel between
+        landmarks.
+      </p>
+      <button id="motion">Motion on</button>
+      <p class="credits">
+        Adapted from
+        <a
+          href="https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith"
+          >Infinite, 3D Head Scan</a
+        >
+        by Lee Perry-Smith ·
+        <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
+      </p>
+    </dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
